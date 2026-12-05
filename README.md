@@ -1,11 +1,25 @@
-# glm-settings
+# claude-glm-settings
 
-GLM Coding Plan MAX × Claude Code（Windows CLI）——面向**正确性、完备性、可靠性**的极致化配置。成本与速度不纳入决策考量；模型策略为**主线单旗舰 + 多模态专线**：一切文本推理（含后台辅助任务与全部常规子代理）仅运行 **GLM-5.3**，无备选、无回退；图片、视频、文档文件三类非文本证据为 **GLM-5.3-Flash**（GLM-5 系列首个原生多模态模型，旗舰为纯文本）的独占承载，经专用 vision 子代理最大化利用（图片直读、视频抽帧、PDF 分页），与主线物理隔离；Vision MCP 仅作 flash 通道异常时的最后兜底。`glm-5.3-flash` 分支提供全 Flash 版配置（主线即多模态模型、配额消耗约为旗舰 1/3），适用边界见该分支的 GUIDE。
+GLM Coding Plan MAX × Claude Code（Windows CLI）生产配置，面向 **BMC 级超大复杂全栈工程**（Yocto / BitBake、U-Boot、Linux Kernel & Device Tree、OpenBMC `phosphor-*` D-Bus 服务、`bmcweb` Redfish、`webui-vue` 及硬件原理图/芯片手册/录屏证据链）。
 
-| 文件 | 说明 |
-| --- | --- |
-| [`settings.json`](./settings.json) | 部署至 `%USERPROFILE%\.claude\settings.json`，仅需将 `ANTHROPIC_AUTH_TOKEN` 替换为实际的 Z.AI API Key（已通过官方 JSON Schema 严格校验） |
-| [`agents/vision.md`](./agents/vision.md) | 部署至 `%USERPROFILE%\.claude\agents\vision.md`——vision 子代理，多模态链路唯一主通道（截图诊断、录屏/视频抽帧取证、PDF 规范/研报分页阅读、图纸理解、K 线/图表读数），frontmatter 直指 `glm-5.3-flash` |
-| [`GUIDE.md`](./GUIDE.md) | 配置与作业手册：三类需求（BMC 级超大代码体系开发、A 股持续深度行情分析、多模态证据链）的需求规格与追溯矩阵；参数逐项详解（附权威来源链接）；多模态子代理路由架构与作业手册（图片直读/视频抽帧/PDF 分页）；1M 窗口与压缩水位的机制定调（7.4.0）；上下文生命周期规程（9.4）；专属 MCP 部署；无人值守双轨制；多账号轮换；升级 SOP；漂移源清单；两份 CLAUDE.md 模板 |
+> **设计准则**：以**正确性、完备性、可靠性**为唯一目标（不计配额成本与单轮耗时）。主会话、后台辅助任务、全部子代理及动态工作流统一锁定 **`GLM-5.4`（`1M` 上下文）+ `reasoning_effort=max`**，不引入次级模型或降级回退。
 
-核心设定：effort 锁定 `xhigh`（经 Z.AI 映射即 `reasoning_effort=max`，且保留 ultracode 动态工作流编排通道，`workflowSizeGuideline=unrestricted` 对冲默认 `medium` 的 <15 代理规模引导）、1M 窗口 + 800K 压缩水位（压缩请求自身永不超窗，根治"逼近 1M 后手动/自动压缩双失败、会话死锁"；机制与权威依据见 GUIDE 7.4.0）、多模态经 vision 子代理路由（不占模型别名位、**不设 `CLAUDE_CODE_SUBAGENT_MODEL`** 以保 frontmatter 路由生效——主线粘贴图片会报错，图片/视频/PDF 一律落盘后点名 `@vision`，视频自动抽帧、PDF 自动分页；Vision MCP 仅作 flash 通道异常时的最后兜底）、工具输出与 MCP 执行超时按官方上限放宽不截断、三层流式看门狗 + 无人值守重试 + headless 后台无限等待、默认 `bypassPermissions` 全自动（20 条 allow 清单同时是 workflow 子代理的免批通行证）、fullscreen 渲染（内存恒定 + 压缩后全量回滚）+ 终端铃声完成通知（无人值守闭环）、`minimumVersion=2.1.233` 将版本门槛固化为启动检查。
+## 文件清单
+
+| 文件 | 部署路径 | 用途 |
+| --- | --- | --- |
+| [`settings.json`](./settings.json) | `%USERPROFILE%\.claude\settings.json` | 全局配置（仅需替换 `ANTHROPIC_AUTH_TOKEN` 为 **Coding Plan 专属 API Key**，已通过官方 JSON Schema 校验） |
+| [`agents/vision.md`](./agents/vision.md) | `%USERPROFILE%\.claude\agents\vision.md` | 高体量多模态隔离子代理（独立 `1M` 上下文），处理多页 PDF 手册、录屏抽帧与高清原理图裁剪 |
+| [`GUIDE.md`](./GUIDE.md) | — | 架构决策、全量参数对照表、远程 MCP 部署、BMC 根 `CLAUDE.md` 模板、无人值守流水线与故障排查 |
+
+## 核心设定
+
+| 维度 | 关键配置 | 说明 |
+| --- | --- | --- |
+| **单一旗舰锁定** | 四路模型槽位 = `glm-5.4[1m]`<br>`CLAUDE_CODE_SUBAGENT_MODEL=glm-5.4[1m]`<br>`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`<br>`CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1` | 主会话、后台任务与全部内置/自定义子代理统一运行 `GLM-5.4`，禁止静默降级或安全分类器切模 |
+| **最大思考与工作流** | `CLAUDE_CODE_EFFORT_LEVEL=max`<br>`CLAUDE_CODE_SUBAGENT_EFFORT=max`<br>`workflowSizeGuideline=unrestricted` | 全局锁定 `reasoning_effort=max`；依托 `v2.1.284+` 解耦保留 `ultracode` 编排并解除默认代理数量软限制 |
+| **网关基线对齐** | `CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT=0`<br>`ENABLE_TOOL_SEARCH=false` | 恢复完整系统提示词与工具参数规范；关闭 `v2.1.304+` 网关默认延迟搜索，消除兼容报错与额外中转轮次 |
+| **上下文与压缩水位** | `CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000`<br>`CLAUDE_CODE_AUTO_COMPACT_WINDOW=512000`<br>`idleCompaction=false` | 保留 `1M` 物理上限，按智谱官方质量建议在 `~478K` 触发自动压缩（杜绝满窗超限死锁）；禁用静置 1 小时自动压缩 |
+| **多模态与 MCP 精简** | 主线原生直读 + `@vision` 隔离<br>远程 HTTP：`web-search-prime` / `web-reader` / `zread` | 少量截图主线直读，多页 PDF/录屏/原理图块由 `@vision` 隔离转录；移除本地 Vision MCP，零本地进程依赖 |
+| **无截断与长构建** | `bashOutputMaxChars=128000`<br>`BASH_MAX_TIMEOUT_MS=21600000`<br>`API_TIMEOUT_MS=3000000` | 命令内联输出上限提至 128K；`-p` 后台构建放宽至 6 小时覆盖 `bitbake`；长超时与流式看门狗适配深度思考 |
+| **终端与版本门槛** | `tui=fullscreen`<br>`preferredNotifChannel=terminal_bell`<br>`minimumVersion=2.1.334` | 全屏恒定内存渲染（压缩后可回溯原文）、任务完成铃声提醒，启动期强制校验 CLI 最低版本 |
